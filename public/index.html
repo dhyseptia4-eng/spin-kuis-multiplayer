@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Spin Kuis Multiplayer</title>
+<style>
+  body { font-family: 'Poppins', sans-serif; text-align:center; background: linear-gradient(135deg,#83a4d4,#b6fbff); margin:0;padding:20px;}
+  #container{position:relative;display:inline-block}
+  canvas{margin-top:20px;background:#fff;border-radius:50%;box-shadow:0 0 10px rgba(0,0,0,.3)}
+  #pointer{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:15px solid transparent;border-right:15px solid transparent;border-bottom:25px solid red;z-index:2}
+  #pertanyaanTengah{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:250px;padding:10px;background:rgba(255,255,255,.9);border-radius:15px;box-shadow:0 0 10px rgba(0,0,0,.3);font-weight:600;font-size:16px;display:none}
+  button{margin:10px;padding:12px 25px;font-size:16px;border:none;border-radius:10px;background:#4a90e2;color:white;cursor:pointer;transition:.3s}
+  button:hover{background:#357abd}
+  #indikator{margin-top:10px;font-size:18px;color:#444}
+  .modal{display:none;position:fixed;z-index:10;padding-top:100px;left:0;top:0;width:100%;height:100%;background-color:rgba(0,0,0,.6)}
+  .modal-content{background:#fff;margin:auto;padding:25px;border-radius:15px;width:60%;max-width:400px;text-align:center}
+  .close{color:#aaa;float:right;font-size:24px;cursor:pointer}
+  .close:hover{color:#000}
+  #pemain-container{margin-top:20px;display:flex;justify-content:center;gap:15px;flex-wrap:wrap}
+  .pemain{background:rgba(255,255,255,.85);border-radius:10px;box-shadow:0 0 5px rgba(0,0,0,.2);padding:10px;width:150px}
+  .pemain input[type="text"]{width:100%;border:none;border-bottom:2px solid #4a90e2;background:transparent;text-align:center;font-size:14px;outline:none}
+  .pemain .jawaban{margin-top:8px;width:100%;border:1px solid #4a90e2;border-radius:6px;padding:5px;text-align:center;font-size:13px}
+  .skor{margin-top:6px;font-weight:bold;color:#2c3e50}
+  #roomInfo{margin-top:8px;font-size:14px;color:#123}
+  #hostBadge{display:inline-block;margin-left:8px;padding:4px 8px;background:#ffd; border-radius:8px;color:#333;font-weight:600}
+</style>
+</head>
+<body>
+  <h1>🎡 Spin Kuis Pengetahuan Umum (Multiplayer)</h1>
+  <div id="container">
+    <div id="pointer"></div>
+    <canvas id="roda" width="400" height="400"></canvas>
+    <div id="pertanyaanTengah"></div>
+  </div><br>
+
+  <div>
+    <button id="btnPutar">Putar</button>
+    <button id="btnEliminasi" style="display:none;background:#e74c3c;">Eliminasi Pertanyaan Ini</button>
+    <button id="btnReset" style="background:#2ecc71;">Reset Semua Pertanyaan</button>
+    <button id="btnResetSkor" style="background:#9b59b6;">Reset Skor</button>
+    <button id="btnJawaban" style="display:none;">Tampilkan Jawaban</button>
+  </div>
+
+  <div id="indikator"></div>
+  <div id="roomInfo"></div>
+
+  <!-- Kolom pemain (4 pemain tetap) -->
+  <div id="pemain-container">
+    <div class="pemain">
+      <input class="nama" type="text" value="Pemain 1">
+      <input class="jawaban" type="text" placeholder="Jawaban...">
+      <div class="skor">Skor: <span>0</span></div>
+    </div>
+    <div class="pemain">
+      <input class="nama" type="text" value="Pemain 2">
+      <input class="jawaban" type="text" placeholder="Jawaban...">
+      <div class="skor">Skor: <span>0</span></div>
+    </div>
+    <div class="pemain">
+      <input class="nama" type="text" value="Pemain 3">
+      <input class="jawaban" type="text" placeholder="Jawaban...">
+      <div class="skor">Skor: <span>0</span></div>
+    </div>
+    <div class="pemain">
+      <input class="nama" type="text" value="Pemain 4">
+      <input class="jawaban" type="text" placeholder="Jawaban...">
+      <div class="skor">Skor: <span>0</span></div>
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div id="popupJawaban" class="modal">
+    <div class="modal-content">
+      <span class="close">&times;</span>
+      <p id="teksJawaban"></p>
+      <div id="hasilPemain"></div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    function qp(name) {
+      const u = new URL(location.href);
+      return u.searchParams.get(name);
+    }
+    const roomId = qp('room') || 'main';
+    const isHost = qp('host') === '1';
+    const myNameFromQuery = qp('name') || '';
+    const socket = io({ query: { room: roomId, name: myNameFromQuery, host: isHost ? '1' : '0' } });
+
+    const canvas = document.getElementById('roda');
+    const ctx = canvas.getContext('2d');
+    const pertanyaanBox = document.getElementById('pertanyaanTengah');
+    const indikator = document.getElementById('indikator');
+    const roomInfo = document.getElementById('roomInfo');
+    const btnPutar = document.getElementById('btnPutar');
+    const btnEliminasi = document.getElementById('btnEliminasi');
+    const btnReset = document.getElementById('btnReset');
+    const btnResetSkor = document.getElementById('btnResetSkor');
+    const btnJawaban = document.getElementById('btnJawaban');
+    const modal = document.getElementById('popupJawaban');
+    const close = document.querySelector('.close');
+    const teksJawaban = document.getElementById('teksJawaban');
+    const hasilPemain = document.getElementById('hasilPemain');
+    const pemainContainer = document.getElementById('pemain-container');
+
+    if (!isHost) {
+      btnPutar.disabled = false;
+    } else {
+      const b = document.createElement('span'); b.id='hostBadge'; b.textContent='HOST'; document.querySelector('h1').appendChild(b);
+    }
+
+    let angleSaatIni = 0;
+    let spinning = false;
+
+    function gambarRoda(total = 8) {
+      if (total < 1) total = 1;
+      ctx.clearRect(0,0,400,400);
+      const arc = 2 * Math.PI / total;
+      for (let i=0;i<total;i++){
+        const angle = i*arc;
+        const grad = i%2===0 ? "#f7c04a" : "#ff8c61";
+        ctx.beginPath();
+        ctx.fillStyle = grad;
+        ctx.moveTo(200,200);
+        ctx.arc(200,200,200, angle, angle + arc);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(200,200);
+        ctx.rotate(angle + arc/2);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#222";
+        ctx.font = "bold 12px Poppins";
+        ctx.fillText(`Q${i+1}`, 180, 5);
+        ctx.restore();
+      }
+      updateIndikator();
+    }
+
+    function updateIndikator() {}
+
+    function animateToIndex(targetIndex, totalSegments, questionText) {
+      if (spinning) return;
+      spinning = true;
+      pertanyaanBox.style.display = 'none';
+      const arc = 2 * Math.PI / totalSegments;
+      const targetAngleRad = (totalSegments - targetIndex) * arc - arc/2;
+      const targetAngleDeg = (targetAngleRad * 180 / Math.PI) % 360;
+      const currentDeg = (angleSaatIni * 180 / Math.PI) % 360;
+      const extra = 360 * 6;
+      let finalDeg = extra + targetAngleDeg;
+      let rotateDeg = finalDeg - currentDeg;
+      if (rotateDeg < 0) rotateDeg += 360;
+      const putaran = rotateDeg;
+
+      const duration = 4500;
+      const start = performance.now();
+      function frame(now) {
+        const progress = Math.min((now - start)/duration, 1);
+        const easing = 1 - Math.pow(1 - progress, 3);
+        const deg = currentDeg + putaran * easing;
+        angleSaatIni = deg * Math.PI / 180;
+        ctx.save();
+        ctx.translate(200,200);
+        ctx.rotate(angleSaatIni);
+        ctx.translate(-200,-200);
+        gambarRoda(totalSegments);
+        ctx.restore();
+        if (progress < 1) requestAnimationFrame(frame);
+        else {
+          spinning = false;
+          pertanyaanBox.textContent = "❓ " + questionText;
+          pertanyaanBox.style.display = 'block';
+          if (isHost) {
+            btnJawaban.style.display = 'inline-block';
+            btnEliminasi.style.display = 'inline-block';
+          }
+        }
+      }
+      requestAnimationFrame(frame);
+    }
+
+    btnPutar.addEventListener('click', () => {
+      if (isHost) {
+        socket.emit('spin');
+      } else {
+        alert('Hanya host yang mengontrol putaran. Minta host spin atau buka halaman ini dengan ?host=1');
+      }
+    });
+
+    btnJawaban.addEventListener('click', () => {
+      if (isHost) socket.emit('reveal');
+    });
+
+    btnEliminasi.addEventListener('click', () => {
+      if (isHost) socket.emit('eliminate');
+    });
+
+    btnReset.addEventListener('click', () => {
+      if (isHost) socket.emit('resetQuestions');
+      else alert('Hanya host yang dapat mereset pertanyaan.');
+    });
+
+    btnResetSkor.addEventListener('click', () => {
+      if (isHost) socket.emit('resetScores');
+      else {
+        document.querySelectorAll('.skor span').forEach(s => s.textContent = '0');
+      }
+    });
+
+    function attachNameListeners() {
+      document.querySelectorAll('.pemain').forEach((p, i) => {
+        const nameInput = p.querySelector('.nama');
+        nameInput.addEventListener('change', () => {
+          socket.emit('updateName', nameInput.value || `Pemain`);
+        });
+      });
+    }
+
+    function attachAnswerListeners() {
+      document.querySelectorAll('.pemain').forEach((p, i) => {
+        const ansInput = p.querySelector('.jawaban');
+        ansInput.addEventListener('change', () => {
+          const val = ansInput.value || '';
+          socket.emit('submitAnswer', val);
+        });
+      });
+    }
+
+    attachNameListeners();
+    attachAnswerListeners();
+
+    close.onclick = () => modal.style.display = 'none';
+    window.onclick = e => { if (e.target == modal) modal.style.display = 'none'; };
+
+    socket.on('connect', () => {
+      roomInfo.innerHTML = `Room: <b>${roomId}</b> (Anda ${isHost ? 'Host' : 'Pemain'})`;
+    });
+
+    socket.on('state', (data) => {
+      const players = data.players || {};
+      const playerList = Object.values(players);
+      document.querySelectorAll('.pemain').forEach((p, i) => {
+        if (playerList[i]) {
+          p.querySelector('.nama').value = playerList[i].name || `Pemain ${i+1}`;
+          p.querySelector('.skor span').textContent = playerList[i].score || 0;
+        }
+      });
+      indikator.textContent = `📊 Sisa pertanyaan: ${data.questionsLeft}`;
+      if (data.current && data.current.item) {
+        pertanyaanBox.style.display = 'block';
+        pertanyaanBox.textContent = "❓ " + data.current.item.pertanyaan;
+      }
+      gambarRoda(data.questionsLeft || 8);
+    });
+
+    socket.on('playersUpdate', (players) => {
+      const list = Object.values(players);
+      document.querySelectorAll('.pemain').forEach((p, i) => {
+        if (list[i]) {
+          p.querySelector('.nama').value = list[i].name || `Pemain ${i+1}`;
+          p.querySelector('.skor span').textContent = list[i].score || 0;
+        }
+      });
+    });
+
+    socket.on('questionsLeft', (n) => {
+      indikator.textContent = `📊 Sisa pertanyaan: ${n}`;
+      gambarRoda(n || 8);
+    });
+
+    socket.on('spinToIndex', ({ index, questionsCount, pertanyaan }) => {
+      gambarRoda(questionsCount || 8);
+      animateToIndex(index, questionsCount || 8, pertanyaan);
+    });
+
+    socket.on('revealResult', ({ correctAnswer, results, players }) => {
+      teksJawaban.textContent = `✅ Jawaban benar: ${correctAnswer}`;
+      let html = '<h4>Jawaban Pemain:</h4>';
+      Object.keys(results).forEach(sid => {
+        const r = results[sid];
+        html += `<p><b>${r.name}</b>: ${r.answer} ${r.correct ? '✅' : '❌'} (Skor: ${r.score})</p>`;
+      });
+      hasilPemain.innerHTML = html;
+      const list = Object.values(players);
+      document.querySelectorAll('.pemain').forEach((p, i) => {
+        if (list[i]) p.querySelector('.skor span').textContent = list[i].score || 0;
+      });
+      modal.style.display = 'block';
+    });
+
+    socket.on('eliminated', ({ questionsLeft }) => {
+      indikator.textContent = `📊 Sisa pertanyaan: ${questionsLeft}`;
+      pertanyaanBox.textContent = '';
+      pertanyaanBox.style.display = 'none';
+      btnEliminasi.style.display = 'none';
+      btnJawaban.style.display = 'none';
+      gambarRoda(questionsLeft || 8);
+    });
+
+    socket.on('submissionsUpdate', (count) => {});
+
+    socket.emit('syncRequest');
+
+    gambarRoda(8);
+  </script>
+</body>
+</html>
